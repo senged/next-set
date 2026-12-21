@@ -21,5 +21,8 @@ python3 tools/coach.py bundle --out private      # private/start.json, for "Load
 python3 tools/coach.py export --log private/log/*.json --to private/export
 ```
 
+## Daily job
+`python3 tools/daily.py --vault VAULT` pulls Garmin into the vault, sends the summary to the phone through the private data repo (expected next to this folder as `next-set-data`), and writes `training-log.csv`, `training-log.md` and the raw JSON to iCloud Drive/Next Set. It prints `PROBLEM` lines and exits 1 if anything needs attention.
+
 ## Deploy
 Bump `VERSION` in `sw.js` and `src/app.js`, push to `main`, GitHub Pages serves the root. Phones pick it up the second time the app opens.
