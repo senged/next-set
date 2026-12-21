@@ -9,8 +9,16 @@ An offline phone app that says what to train today, why, and what to skip, then 
 | File | Written by | Holds |
 |---|---|---|
 | `plan.json` | computer | weekly targets, sessions, knee stages, heart rate zones. Bump `updated` on every edit. |
+| `plan.json` → `strategy` | computer | optional: the written "why" on the Plan tab (see below) |
 | `coach.json` | computer | Garmin activities, daily readiness, a coach note |
 | `log/YYYY-MM.json` | phone | workouts, check-ins, stage changes |
+
+### Strategy text
+The Plan tab works out Now, Next and the session list from the plan itself. Only the reasons are written by hand, in `plan.json`:
+```json
+"strategy": { "goal": "...", "principles": [{ "title": "...", "text": "..." }], "reviewed": "YYYY-MM-DD", "change": { "date": "YYYY-MM-DD", "text": "..." } }
+```
+Each session can also have a `why`. On every plan edit, re-read the strategy, fix what no longer holds, then set `reviewed` and `change`. If `updated` is later than `reviewed`, the app says the text may be out of date. This text is personal, so it belongs in the private data repo, never here.
 
 ## Commands
 ```bash

@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { syncNow } from './sync.js';
 import { LIBRARY } from './library.js';
 
-export const VERSION = '2026.12.21-2';
+export const VERSION = '2026.12.21-3';
 const $ = s => document.querySelector(s);
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = { plan: store.get('plan'), coach: store.get('coach'), log: store.get('log', []) };
@@ -115,9 +115,21 @@ function logView() {
 }
 
 // ---- plan and data
+const day = s => new Date(s + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+function whyCard() {
+  const s = st.plan.strategy; if (!s) return '';
+  return `<div class="card"><h2>Why</h2>${s.goal ? `<p>${h(s.goal)}</p>` : ''}${(s.principles || []).map(p => `<div class="alt"><div class="grow"><b>${h(p.title)}</b><p class="mut sm">${h(p.text)}</p></div></div>`).join('')}
+    ${s.change ? `<p class="sm"><b>Latest change, ${day(s.change.date)}:</b> ${h(s.change.text)}</p>` : ''}
+    ${s.reviewed ? `<p class="mut sm">Last reviewed ${day(s.reviewed)}.${E.strategyStale(st.plan) ? ' The plan has changed since, so this may be out of date.' : ''}</p>` : ''}</div>`;
+}
+function nowCard() {
+  const o = E.outlook(st, today()), part = (t, a) => a.length ? `<div><h2>${t}</h2><ul class="why" style="padding-top:6px">${a.map(x => `<li>${h(x)}</li>`).join('')}</ul></div>` : '';
+  return o.now.length || o.next.length ? `<div class="card">${part('Now', o.now)}${part('Next', o.next)}</div>` : '';
+}
+const menuCard = () => `<div class="card"><h2>What is in the plan</h2>${E.menu(st).map(s => `<div class="alt"><details class="grow"><summary style="color:var(--fg)">${h(s.name)}${s.bucket ? ` <span class="mut sm">${h(s.bucket)}</span>` : ''}</summary>${s.why ? `<p class="sm" style="padding:4px 0 6px">${h(s.why)}</p>` : ''}<div>${s.blocks.map(b => `<div class="ex sm"><div>${b.open.length ? `<b>${b.open.map(h).join(' or ')}</b>` : ''}${b.later.map(l => `<div class="mut">${h(l.name)}: opens at knee stage ${l.stage}</div>`).join('')}</div>${b.extra ? '<span class="r">if time</span>' : ''}</div>`).join('')}</div></details></div>`).join('')}</div>`;
 function planView() {
   const k = st.plan.knee, s = E.stage(st), rd = E.stageReady(st, today());
-  return `<div class="row sp"><h1>Plan</h1><button data-act="tab" data-v="help">Help</button></div><p class="mut">${h(st.plan.title)}</p>${pips()}
+  return `<div class="row sp"><h1>Plan</h1><button data-act="tab" data-v="help">Help</button></div><p class="mut">${h(st.plan.title)}</p>${whyCard()}${nowCard()}${pips()}${menuCard()}
     ${k ? `<div class="card"><h2>${h(k.label)}: the road back to jumping</h2>${k.stages.map((x, i) => `<div class="alt"><div class="grow"><b>${i + 1}. ${h(x.name)}</b>${i + 1 === s.n ? ' <span class="sm" style="color:var(--pri)">You are here</span>' : ''}<p class="mut sm">${h(x.text)}</p></div></div>`).join('')}
       ${rd ? (rd.ok ? `<div class="okb">Your knee has been calm for two weeks. Ready to move up.</div><button class="pri" data-act="stage" data-v="${s.n + 1}">Move to stage ${s.n + 1}</button>` : `<p class="sm mut">To move up: ${rd.min} days here (${Math.max(0, rd.inStage)} so far), 5 knee check-ins at 2 or less in two weeks (${rd.calm} of ${rd.checks} calm), 5 workouts with knee work (${rd.holds}).</p>`) : ''}
       ${s.n > 1 ? `<button data-act="stage" data-v="${s.n - 1}">Drop back to stage ${s.n - 1}</button>` : ''}</div>` : ''}
@@ -154,7 +166,7 @@ const HELP = [
   ['Fix or add a workout', ['Log tab: Edit or Delete any workout you logged.', 'Forgot to log one? Tap "Add past workout" and pick the day.', 'Garmin activities arrive on their own. No need to add those.']],
   ['What counts', ['Strength: 6 or more lifting sets. Zone 2: 20 minutes or more.', 'Tendon + spring: 4 or more holds, calf raises or jumps. Sauna: 8 minutes.', 'From Garmin, heart rate decides. Walks do not count. Soccer, runs and long hikes count as knee load.']],
   ['Your data', ['Syncing is automatic when you are online. No signal at the gym is fine.', 'You do not need "Save an extra copy". It is a spare, for example before changing phones.', 'Every morning your Mac sends new Garmin data here and saves your log to iCloud Drive, in the Next Set folder.', 'If Plan says the token was refused, it has expired. Make a new one on GitHub and paste it under Automatic sync.']],
-  ['Change the plan', ['Tell Claude on your Mac what you like, hate, or what hurts. Plan changes show up here after a sync.']],
+  ['Change the plan', ['The Plan tab shows the big picture: why, now, next, your week, and every session in the plan.', 'Tell Claude on your Mac what you like, hate, or what hurts. Plan changes show up here after a sync.']],
 ];
 const helpView = () => `<div class="row sp"><h1>How to use this</h1><button data-act="tab" data-v="today">Done</button></div>${HELP.map(([t, a], i) => `<div class="card"><details ${i ? '' : 'open'}><summary style="color:var(--fg);font-size:17px">${t}</summary><ul class="why" style="gap:10px;padding-top:8px">${a.map(x => `<li>${h(x)}</li>`).join('')}</ul></details></div>`).join('')}`;
 

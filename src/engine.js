@@ -93,6 +93,48 @@ export function rampSets(plan, today) {
   return r.sets[Math.max(0, Math.min(r.sets.length - 1, Math.floor(daysBetween(r.start, today) / 7)))];
 }
 
+// Easy sessions still needed in the last 4 weeks before hard intervals open up.
+export const baseNeed = (st, today) => Math.max(0, (st.plan.engineAfterBase || 0) - bucketDays(history(st), 'base', today, 28));
+
+// The big picture for the Plan tab. Worked out from the same data that picks workouts, so it cannot drift from them.
+const shortDate = s => noon(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const setsText = n => `up to ${n} set${n > 1 ? 's' : ''} per lift`;
+export function outlook(st, today) {
+  const { ramp, knee, sessions } = st.plan, now = [], next = [];
+  if (ramp) {
+    const week = Math.max(0, Math.floor(daysBetween(ramp.start, today) / 7)), sets = rampSets(st.plan, today);
+    now.push(`Week ${week + 1}: ${setsText(sets)}.`);
+    const up = ramp.sets.findIndex((s, i) => i > week && s !== sets);
+    if (up > 0) next.push(`${shortDate(addDays(ramp.start, up * 7))}: ${setsText(ramp.sets[up])}.`);
+  }
+  if (knee) {
+    const s = stage(st), rd = stageReady(st, today), nm = n => `stage ${n}${knee.stages?.[n - 1] ? ` (${low(knee.stages[n - 1].name)})` : ''}`;
+    now.push(`${knee.label || 'Knee'}: ${nm(s.n)}.`);
+    if (rd) {
+      const from = addDays(s.since, rd.min);
+      next.push(rd.ok ? `Knee ${nm(s.n + 1)} is ready when you are.` : `Knee ${nm(s.n + 1)}: ${from > today ? `${shortDate(from)} at the earliest, ` : ''}once it stays calm.`);
+    }
+  }
+  if (sessions.some(s => s.bucket === 'engine')) {
+    const need = baseNeed(st, today);
+    if (need) next.push(`Intervals: after ${need} more Zone 2 session${need > 1 ? 's' : ''}.`);
+  }
+  return { now, next };
+}
+// Every session in the plan, and which exercises the current knee stage holds back.
+export function menu(st) {
+  const n = stage(st).n;
+  return st.plan.sessions.map(def => ({
+    id: def.id, name: def.name, why: def.why || '', bucket: st.plan.buckets.find(b => b.id === def.bucket)?.name || '',
+    blocks: (def.byStage ? def.byStage[String(n)] || [] : def.blocks).map(b => {
+      const es = b.any.map(id => exOf(st.plan, id));
+      return { extra: !!b.extra, open: es.filter(e => e.knee <= n).map(e => e.name), later: es.filter(e => e.knee > n).map(e => ({ name: e.name, stage: e.knee })) };
+    }),
+  }));
+}
+// True when the plan was edited after its written strategy was last checked.
+export const strategyStale = plan => !!(plan.strategy?.reviewed && plan.updated && iso(new Date(plan.updated)) > plan.strategy.reviewed);
+
 // Today's target for one exercise: repeat until every set hits the top of the range, then add a little.
 export function prescribe(st, exId, block, today) {
   const e = { ...exOf(st.plan, exId), ...block }, last = lastOf(st, exId, today), t = { ex: exId, last };
@@ -184,7 +226,7 @@ export function recommend(st, ctx, today, say = today) {
       }
     }
     if (def.bucket === 'engine') {
-      const base = bucketDays(h, 'base', today, 28), need = (plan.engineAfterBase || 0) - base;
+      const need = baseNeed(st, today);
       if (need > 0) no.push(`Build the base first: ${need} more Zone 2 session${need > 1 ? 's open' : ' opens'} this up.`);
       if (hardLately) no.push(`Hard effort ${dayName(hardLately.date, say)}. Leave 2 days between.`);
       if (ctx.energy === 'low') no.push('Not on a low-energy day.');
