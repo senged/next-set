@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { syncNow } from './sync.js';
 import { LIBRARY } from './library.js';
 
-export const VERSION = '2026.12.21-1';
+export const VERSION = '2026.12.21-2';
 const $ = s => document.querySelector(s);
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = { plan: store.get('plan'), coach: store.get('coach'), log: store.get('log', []) };
@@ -30,13 +30,13 @@ const pips = () => `<div class="card"><div class="row sp"><h2>Last 7 days</h2></
 
 function todayView() {
   const c = checkin(), r = E.recommend(st, { ...c, knee: c.knee ?? 0 }, today()), did = r.trainedToday;
-  let o = `<div class="row sp"><h1>${new Date(today() + 'T12:00').toLocaleDateString('en-US', { weekday: 'long' })}</h1></div>`;
+  let o = `<div class="row sp"><h1>${new Date(today() + 'T12:00').toLocaleDateString('en-US', { weekday: 'long' })}</h1><button data-act="tab" data-v="help">Help</button></div>`;
   if (st.coach?.note && E.daysBetween(st.coach.note.date, today()) < 7) o += `<div class="note"><b>Coach:</b> ${h(st.coach.note.text)}</div>`;
   if (did.length && peek !== 'more') {
     const got = new Set(did.flatMap(w => [...E.creditFor(st.plan, w).buckets])), tm = E.addDays(today(), 1);
     const n = E.recommend(st, { energy: 'ok', time: 60, place: 'gym', knee: 0, feel: null }, tm, today());
     o += `<div class="card"><h1>Done for today</h1><p>${did.map(w => h(w.name)).join(', ')}${got.size ? ` counted toward ${st.plan.buckets.filter(b => got.has(b.id)).map(b => h(b.name)).join(', ')}.` : ' is logged.'}</p>
-      ${n.pick ? `<div class="alt"><div><b>Tomorrow: ${h(n.pick.name)}</b><p class="mut sm">${n.pick.mins} min. ${h(n.pick.why.slice(0, 2).join(' '))}</p></div></div>` : ''}
+      ${n.pick ? `<div class="alt"><div><b>Tomorrow: ${h(n.pick.name)}</b><p class="mut sm">${n.pick.mins} min. ${h(n.pick.why.slice(0, 2).join(' '))}</p></div></div><details><summary>See tomorrow's workout</summary>${exList(n.pick)}<p class="mut sm">It can still change with your knee, energy, time and mood in the morning.</p></details>` : ''}
       ${n.no.filter(x => /Too close/.test(x.no[0])).map(x => `<p class="mut sm"><b>Not tomorrow: ${h(x.name)}.</b> ${h(x.no[0])}</p>`).join('')}
       <button data-act="peek" data-v="more">Train more today</button></div>`;
     return o + pips();
@@ -59,6 +59,11 @@ function todayView() {
 }
 
 // ---- a workout in progress
+function beginPast() {
+  if (cur) return toast('Finish the open workout first.');
+  cur = { id: store.newId(), session: 'free', name: 'Past workout', date: E.addDays(today(), -1), past: true, open: -1, items: [] };
+  adding = true; tab = 'today'; saveCur(); scrollTo(0, 0);
+}
 function begin(id) {
   const c = checkin(), ctx = { ...c, knee: c.knee ?? 0 }, def = st.plan.sessions.find(s => s.id === id);
   const s = def ? E.buildSession(st, def, ctx, today()) : { name: 'Freestyle', items: [] };
@@ -84,8 +89,8 @@ function exCard(it, i) {
     ${b}<div class="row sp">${(it.opts || []).length > 1 && !it.sets.length ? `<select data-swap aria-label="Swap exercise" style="width:auto;flex:1"><option value="">Swap for…</option>${it.opts.filter(o => o !== it.ex).map(o => `<option value="${o}">${h(ex(o).name)}</option>`).join('')}</select>` : '<span></span>'}<button class="plain" data-act="next">${it.sets.length ? 'Next exercise' : 'Skip'}</button></div></div>`;
 }
 function addPicker() {
-  const c = checkin(), kc = E.kneeCap(st, { ...c, knee: c.knee ?? 0 }), groups = { 'Cardio and heat': ['easy', 'hard', 'heat', 'mob'], Push: ['push'], Pull: ['pull', 'arms'], Core: ['core'], 'Hips and legs': ['hinge', 'hips', 'legs', 'calf'], 'Knee and spring': ['tendon', 'spring'] };
-  return `<div class="card"><h2>Add an exercise</h2>${Object.entries(groups).map(([g, ps]) => { const ids = Object.keys({ ...LIBRARY, ...st.plan.exercises }).filter(id => ps.includes(ex(id).pat) && ex(id).place.includes(c.place)); return ids.length ? `<p class="mut sm">${g}</p><div class="row">${ids.map(id => `<button class="sm" data-act="add" data-v="${id}">${h(ex(id).name)}${ex(id).knee > kc ? ' ⚠︎' : ''}</button>`).join('')}</div>` : ''; }).join('')}<p class="mut sm">⚠︎ is more than your knee stage allows today.</p>${cur.items.length ? '<button data-act="addclose">Cancel</button>' : ''}</div>`;
+  const c = checkin(), live = !!cur.start, kc = live ? E.kneeCap(st, { ...c, knee: c.knee ?? 0 }) : 4, groups = { 'Cardio and heat': ['easy', 'hard', 'heat', 'mob'], Push: ['push'], Pull: ['pull', 'arms'], Core: ['core'], 'Hips and legs': ['hinge', 'hips', 'legs', 'calf'], 'Knee and spring': ['tendon', 'spring'] };
+  return `<div class="card"><h2>Add an exercise</h2>${Object.entries(groups).map(([g, ps]) => { const ids = Object.keys({ ...LIBRARY, ...st.plan.exercises }).filter(id => ps.includes(ex(id).pat) && (!live || ex(id).place.includes(c.place))); return ids.length ? `<p class="mut sm">${g}</p><div class="row">${ids.map(id => `<button class="sm" data-act="add" data-v="${id}">${h(ex(id).name)}${ex(id).knee > kc ? ' ⚠︎' : ''}</button>`).join('')}</div>` : ''; }).join('')}${live ? '<p class="mut sm">⚠︎ is more than your knee stage allows today.</p>' : ''}${cur.items.length ? '<button data-act="addclose">Cancel</button>' : ''}</div>`;
 }
 function workoutView() {
   if (cur.finishing) return `<h1>How was it?</h1><div class="card"><div class="seg">${[['easy', 'Easy'], ['right', 'About right'], ['hard', 'Hard']].map(([v, l]) => `<button data-act="feelset" data-v="${v}" class="${cur.feel === v ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -93,6 +98,7 @@ function workoutView() {
     <button class="pri big" data-act="finish">Save workout</button><button class="plain" data-act="unfinish">Back to the workout</button></div>`;
   const n = cur.items.filter(i => i.sets.length).length;
   return `<div class="row sp"><h1>${h(cur.name)}</h1><button class="plain danger" data-act="discard">Discard</button></div>
+    ${cur.start ? '' : `<div class="card"><label for="wdate"><b>What day was it?</b></label><input id="wdate" type="date" data-date value="${h(cur.date)}" max="${today()}"></div>`}
     ${cur.items.map(exCard).join('')}${adding ? addPicker() : `<button data-act="addopen">Add an exercise</button>`}
     ${n ? `<button class="big ${cur.items.every(i => i.sets.length >= planned(i)) ? 'pri' : ''}" data-act="finishing">Finish workout</button>` : ''}`;
 }
@@ -100,7 +106,7 @@ function workoutView() {
 // ---- history
 function logView() {
   const ws = E.history(st).filter(x => x.src === 'app' || x.a.sport !== 'walk');
-  return `<h1>Log</h1>${ws.length ? ws.slice(0, 80).map(x => {
+  return `<div class="row sp"><h1>Log</h1><button data-act="past">Add past workout</button></div>${ws.length ? ws.slice(0, 80).map(x => {
     const dt = new Date(x.date + 'T12:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }), b = st.plan.buckets.filter(b => x.buckets.has(b.id)).map(b => b.name).join(', ');
     if (x.src === 'garmin') return `<div class="card" style="padding:12px 16px;gap:2px"><div class="row sp"><b>${h(x.name)}</b><span class="mut sm">${dt}</span></div><p class="mut sm num">Garmin: ${x.a.min} min${x.a.avg_hr ? `, ${x.a.avg_hr} bpm average` : ''}${b ? `. Counts as ${h(b)}` : ''}${x.impact ? '. Loads the knee' : ''}</p></div>`;
     return `<div class="card"><div class="row sp"><b>${h(x.name)}</b><span class="mut sm">${dt}</span></div><div>${x.w.items.filter(i => i.sets.length).map(i => `<div class="ex sm"><b>${h(ex(i.ex).name)}</b><span class="r num">${h(E.summary(st.plan, i))}</span></div>`).join('')}</div>${b ? `<p class="sm mut">Counts as ${h(b)}${x.w.feel ? `. Felt ${h(x.w.feel)}` : ''}</p>` : ''}${x.w.note ? `<p class="sm">${h(x.w.note)}</p>` : ''}
@@ -111,37 +117,50 @@ function logView() {
 // ---- plan and data
 function planView() {
   const k = st.plan.knee, s = E.stage(st), rd = E.stageReady(st, today());
-  return `<h1>Plan</h1><p class="mut">${h(st.plan.title)}</p>${pips()}
+  return `<div class="row sp"><h1>Plan</h1><button data-act="tab" data-v="help">Help</button></div><p class="mut">${h(st.plan.title)}</p>${pips()}
     ${k ? `<div class="card"><h2>${h(k.label)}: the road back to jumping</h2>${k.stages.map((x, i) => `<div class="alt"><div class="grow"><b>${i + 1}. ${h(x.name)}</b>${i + 1 === s.n ? ' <span class="sm" style="color:var(--pri)">You are here</span>' : ''}<p class="mut sm">${h(x.text)}</p></div></div>`).join('')}
       ${rd ? (rd.ok ? `<div class="okb">Your knee has been calm for two weeks. Ready to move up.</div><button class="pri" data-act="stage" data-v="${s.n + 1}">Move to stage ${s.n + 1}</button>` : `<p class="sm mut">To move up: ${rd.min} days here (${Math.max(0, rd.inStage)} so far), 5 knee check-ins at 2 or less in two weeks (${rd.calm} of ${rd.checks} calm), 5 workouts with knee work (${rd.holds}).</p>`) : ''}
       ${s.n > 1 ? `<button data-act="stage" data-v="${s.n - 1}">Drop back to stage ${s.n - 1}</button>` : ''}</div>` : ''}
     <div class="card"><h2>Your data</h2><p class="sm mut">${h(syncText())}</p>
-      <button class="pri" data-act="backup">Save a copy to Files</button><label class="btn" style="text-align:center">Load a file<input type="file" accept=".json,application/json" data-file hidden></label>
+      ${cfg ? '<button data-act="syncnow">Sync now</button>' : ''}<button class="${cfg ? '' : 'pri'}" data-act="backup">${cfg ? 'Save an extra copy (optional)' : 'Save a copy to Files'}</button><label class="btn" style="text-align:center">Load a file<input type="file" accept=".json,application/json" data-file hidden></label>
       <details><summary>Automatic sync</summary><div style="display:flex;flex-direction:column;gap:10px;padding-top:10px"><p class="sm mut">Uses a private GitHub repo that only you can see. The token stays on this phone.</p>
         <input data-cfg="repo" placeholder="owner/repo" value="${h(cfg?.repo)}" autocapitalize="off" autocorrect="off" aria-label="Repo"><input data-cfg="token" type="password" placeholder="${cfg?.token ? 'Token saved' : 'Access token'}" aria-label="Access token">
         <div class="row"><button class="pri" data-act="cfgsave">Save and sync</button>${cfg ? '<button class="danger" data-act="cfgdel">Turn off</button>' : ''}</div></div></details>
       <p class="sm mut">Version ${VERSION}</p></div>`;
 }
-const syncText = () => { const l = store.get('lastSync'), e = store.get('syncErr'); if (!cfg) return store.get('unsaved') ? 'Everything is on this phone. There are changes you have not saved a copy of.' : 'Everything is on this phone.'; return e ? `Last sync failed: ${e}` : l ? `Synced ${new Date(l).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.` : 'Not synced yet.'; };
-let syncT, syncing = false;
+const syncText = () => { const l = store.get('lastSync'), e = store.get('syncErr'); if (!cfg) return store.get('unsaved') ? 'Everything is on this phone. There are changes you have not saved a copy of.' : 'Everything is on this phone.'; return e ? `Last sync failed: ${e} Your log is safe on this phone.` : store.get('unsaved') ? 'Changes are waiting to sync. That happens by itself when you are online.' : l ? `Automatic. Last synced ${new Date(l).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.` : 'Not synced yet.'; };
+let syncT, syncing = false, again = false;
 function queueSync() { if (!cfg) return; clearTimeout(syncT); syncT = setTimeout(() => doSync(), 2500); }
 async function doSync(loud) {
-  if (!cfg || syncing) return; if (!navigator.onLine) { if (loud) toast('You are offline. It will sync later.'); return; }
+  if (!cfg) return; if (syncing) { again = true; return; } if (!navigator.onLine) { if (loud) toast('You are offline. It will sync later.'); return; }
   syncing = true;
   try {
     const r = await syncNow(st, cfg);
     st.plan = r.plan; st.coach = r.coach; st.log = store.mergeLog(st.log, r.log); save();
-    store.set('lastSync', Date.now()); store.set('syncErr', null); store.set('unsaved', false); if (loud) toast('Synced.');
+    store.set('lastSync', Date.now()); store.set('syncErr', null); if (!again) store.set('unsaved', false); if (loud) toast('Synced.');
   } catch (e) { store.set('syncErr', e.message); if (loud) toast(e.message); }
-  syncing = false; if (!document.activeElement?.matches('input,textarea')) render();
+  syncing = false; if (again) { again = false; queueSync(); }
+  if (!document.activeElement?.matches('input,textarea')) render();
 }
 
 const welcome = () => `<h1>Next Set</h1><div class="card"><p>Load your start file to begin. It holds your plan, your recent Garmin activity and your log.</p><label class="btn pri big" style="text-align:center">Load start file<input type="file" accept=".json,application/json" data-file hidden></label>
   <details><summary>Or connect sync</summary><div style="display:flex;flex-direction:column;gap:10px;padding-top:10px"><input data-cfg="repo" placeholder="owner/repo" autocapitalize="off" autocorrect="off" aria-label="Repo"><input data-cfg="token" type="password" placeholder="Access token" aria-label="Access token"><button class="pri" data-act="cfgsave">Save and sync</button></div></details></div>`;
 
+const HELP = [
+  ['A normal day', ['Open the app. Tap your knee score, 0 to 10.', 'Read the big card. That is today\'s workout and why.', 'Tap Start.', 'Do a set, fix the numbers if needed, tap Log set. It moves on by itself.', 'Tap Finish workout, say how it felt, Save.']],
+  ['When a new day starts', ['At midnight everything resets and a new pick appears when you open the app.', 'After a workout you see "Done for today". Open "See tomorrow\'s workout" to look ahead.', 'Missed days do not matter. It looks at the last 7 days, not a calendar.']],
+  ['Not feeling it', ['Change energy, time, place or mood. The pick changes with you.', 'Or start anything under "Also good today".', 'Freestyle lets you wander and still get credit.', '"Not today" tells you what to leave alone, and why.']],
+  ['During a workout', ['Wrong number? Tap the green set to remove it, then log it again.', 'Machine taken? Use Swap before the first set, or Skip.', 'Doing something extra? Add an exercise.', 'You can close the app. Your workout will still be there.']],
+  ['Fix or add a workout', ['Log tab: Edit or Delete any workout you logged.', 'Forgot to log one? Tap "Add past workout" and pick the day.', 'Garmin activities arrive on their own. No need to add those.']],
+  ['What counts', ['Strength: 6 or more lifting sets. Zone 2: 20 minutes or more.', 'Tendon + spring: 4 or more holds, calf raises or jumps. Sauna: 8 minutes.', 'From Garmin, heart rate decides. Walks do not count. Soccer, runs and long hikes count as knee load.']],
+  ['Your data', ['Syncing is automatic when you are online. No signal at the gym is fine.', 'You do not need "Save an extra copy". It is a spare, for example before changing phones.', 'Every morning your Mac sends new Garmin data here and saves your log to iCloud Drive, in the Next Set folder.', 'If Plan says the token was refused, it has expired. Make a new one on GitHub and paste it under Automatic sync.']],
+  ['Change the plan', ['Tell Claude on your Mac what you like, hate, or what hurts. Plan changes show up here after a sync.']],
+];
+const helpView = () => `<div class="row sp"><h1>How to use this</h1><button data-act="tab" data-v="today">Done</button></div>${HELP.map(([t, a], i) => `<div class="card"><details ${i ? '' : 'open'}><summary style="color:var(--fg);font-size:17px">${t}</summary><ul class="why" style="gap:10px;padding-top:8px">${a.map(x => `<li>${h(x)}</li>`).join('')}</ul></details></div>`).join('')}`;
+
 export function render() {
   if (!st.plan) { $('#app').innerHTML = welcome(); $('#nav').innerHTML = ''; return; }
-  $('#app').innerHTML = tab === 'log' ? logView() : tab === 'plan' ? planView() : cur ? workoutView() : todayView();
+  $('#app').innerHTML = tab === 'log' ? logView() : tab === 'plan' ? planView() : tab === 'help' ? helpView() : cur ? workoutView() : todayView();
   $('#nav').innerHTML = [['today', cur ? 'Workout' : 'Today'], ['log', 'Log'], ['plan', 'Plan']].map(([k, l]) => `<button data-act="tab" data-v="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('');
   tick();
 }
@@ -150,13 +169,13 @@ const nextOpen = () => { const a = cur.items; let i = a.findIndex((x, n) => n > 
 function logSet(s) {
   const x = it(), e = ex(x.ex); x.sets.push(s); delete x.run;
   if (x.sets.length >= planned(x)) nextOpen();
-  cur.rest = e.rest && cur.open >= 0 ? { from: Date.now(), sec: e.rest } : null; saveCur();
+  cur.rest = cur.start && e.rest && cur.open >= 0 ? { from: Date.now(), sec: e.rest } : null; saveCur();
 }
 const A = {
   tab: v => { tab = v; editing = null; scrollTo(0, 0); },
   check: (v, d) => setCheck(d.k, ['time', 'knee'].includes(d.k) ? +v : v || null),
   peek: v => { peek = v; },
-  start: v => begin(v),
+  start: v => begin(v), past: () => beginPast(),
   open: v => { cur.open = +v; saveCur(); },
   bump: (v, d) => { const x = draft(it()), n = (parseFloat(x[d.k]) || 0) + +d.by; x[d.k] = Math.max(+d.min, n); saveCur(); },
   logset: () => {
@@ -172,12 +191,13 @@ const A = {
   cstop: () => { const x = it(); draft(x).min = Math.max(1, Math.round((Date.now() - x.run) / 60000)); delete x.run; saveCur(); },
   next: () => { it().skip = !it().sets.length; nextOpen(); saveCur(); },
   addopen: () => { adding = true; }, addclose: () => { adding = false; },
-  add: v => { const t = E.prescribe(st, v, {}, today()); cur.items.push({ ex: v, opts: [v], t, sets: [] }); cur.open = cur.items.length - 1; adding = false; saveCur(); },
+  add: v => { const t = E.prescribe(st, v, {}, cur.date); cur.items.push({ ex: v, opts: [v], t, sets: [] }); cur.open = cur.items.length - 1; adding = false; saveCur(); },
   finishing: () => { cur.finishing = true; cur.rest = null; saveCur(); scrollTo(0, 0); }, unfinish: () => { cur.finishing = false; saveCur(); },
   feelset: v => { cur.feel = v; saveCur(); },
   finish: () => {
     put({ id: cur.id, type: 'workout', date: cur.date, session: cur.session, name: cur.name, feel: cur.feel || null, note: cur.note || '', mins: cur.start ? Math.round((Date.now() - cur.start) / 60000) : cur.mins ?? null, items: cur.items.filter(i => i.sets.length).map(i => ({ ex: i.ex, sets: i.sets })) });
-    cur = null; peek = null; saveCur(); wake?.release().catch(() => {}); toast('Saved.'); scrollTo(0, 0);
+    if (!cur.start) tab = 'log';
+    cur = null; peek = null; adding = false; saveCur(); wake?.release().catch(() => {}); toast('Saved.'); scrollTo(0, 0);
   },
   discard: () => { if (!cur.items.some(i => i.sets.length) || confirm(cur.start ? 'Throw away this workout?' : 'Throw away these edits?')) { cur = null; saveCur(); wake?.release().catch(() => {}); } },
   edit: v => {
@@ -188,6 +208,7 @@ const A = {
   rm: v => { if (editing !== v) { editing = v; return; } put({ ...st.log.find(r => r.id === v), deleted: true }); editing = null; toast('Deleted.'); },
   stage: v => { put({ id: store.newId(), type: 'stage', date: today(), stage: +v }); toast(`Now on stage ${v}.`); },
   restoff: () => { cur.rest = null; saveCur(); },
+  syncnow: () => { doSync(true); },
   backup: async () => {
     const f = new File([JSON.stringify(store.makeBackup(st), null, 1)], `next-set-${today()}.json`, { type: 'application/json' });
     try { if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f] }); else { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); } store.set('unsaved', false); } catch (e) { if (e.name !== 'AbortError') toast('Could not save the file.'); }
@@ -199,6 +220,7 @@ document.addEventListener('click', async e => { const b = e.target.closest('[dat
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.dataset.in) { draft(it())[t.dataset.in] = t.value; saveCur(); const b = $('[data-act=logset].pri'), k = ex(it().ex).kind; if (b && k === 'reps') b.textContent = setLabel(it()); if (b && t.dataset.in === 'min' && k !== 'reps') b.textContent = `Log ${t.value} min`; }
+  if ('date' in t.dataset && /^\d{4}-\d\d-\d\d$/.test(t.value) && t.value <= today()) { cur.date = t.value; saveCur(); }
   if ('note' in t.dataset) { cur.note = t.value; saveCur(); }
 });
 document.addEventListener('focusin', e => { if (e.target.dataset.in) setTimeout(() => e.target.select(), 0); });
