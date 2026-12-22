@@ -12,7 +12,9 @@ export const dayName = (s, today) => {
 };
 const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a.at(-1);
 
-export const exOf = (plan, id) => ({ ...(LIBRARY[id] || { name: id, kind: 'reps', pat: 'other', knee: 0, unit: 'lb', sets: 2, lo: 8, hi: 12, step: 5, rest: 60, place: ['gym', 'home'] }), ...(plan.exercises?.[id] || {}), id });
+// With mode 'heavy', an exercise that has a `heavy` range in the plan uses it. Otherwise the normal (light) range applies.
+export const exOf = (plan, id, mode) => { const e = baseEx(plan, id); return mode === 'heavy' && e.heavy ? { ...e, ...e.heavy } : e; };
+const baseEx = (plan, id) => ({ ...(LIBRARY[id] || { name: id, kind: 'reps', pat: 'other', knee: 0, unit: 'lb', sets: 2, lo: 8, hi: 12, step: 5, rest: 60, place: ['gym', 'home'] }), ...(plan.exercises?.[id] || {}), id });
 export const live = log => log.filter(r => !r.deleted);
 export const workouts = log => live(log).filter(r => r.type === 'workout');
 
@@ -81,10 +83,13 @@ export function kneeCap(st, ctx) {
   return pain > max + 2 ? 0 : pain > max ? Math.min(n, 1) : pain === max ? Math.min(n, 2) : n;
 }
 
-export function lastOf(st, exId, before) {
+// Heavy and light work progress separately. Workouts logged without a mode are judged by their reps.
+const modeOf = (e, w, sets) => w.mode || (Math.max(...sets.map(s => s.reps || 0)) <= e.heavy.hi ? 'heavy' : 'light');
+export function lastOf(st, exId, before, mode) {
+  const e = exOf(st.plan, exId), split = mode && e.heavy;
   for (const w of workouts(st.log).filter(w => !before || w.date <= before).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : b.updated - a.updated)) {
     const it = w.items.find(i => i.ex === exId && i.sets.length);
-    if (it) return { date: w.date, sets: it.sets, feel: w.feel };
+    if (it && (!split || modeOf(e, w, it.sets) === mode)) return { date: w.date, sets: it.sets, feel: w.feel };
   }
   return null;
 }
@@ -115,6 +120,10 @@ export function outlook(st, today) {
       next.push(rd.ok ? `Knee ${nm(s.n + 1)} is ready when you are.` : `Knee ${nm(s.n + 1)}: ${from > today ? `${shortDate(from)} at the earliest, ` : ''}once it stays calm.`);
     }
   }
+  for (const s of sessions.filter(s => s.cycle)) {
+    if (today < s.cycle.from) { now.push(`${s.name}: ${s.cycle.before} days.`); next.push(`${shortDate(s.cycle.from)}: ${s.name.toLowerCase()} starts taking turns, ${s.cycle.order.join(', then ')}.`); }
+    else now.push(`${s.name}: next one is ${modeFor(st, s, today)}.`);
+  }
   if (sessions.some(s => s.bucket === 'engine')) {
     const need = baseNeed(st, today);
     if (need) next.push(`Intervals: after ${need} more Zone 2 session${need > 1 ? 's' : ''}.`);
@@ -135,9 +144,22 @@ export function menu(st) {
 // True when the plan was edited after its written strategy was last checked.
 export const strategyStale = plan => !!(plan.strategy?.reviewed && plan.updated && iso(new Date(plan.updated)) > plan.strategy.reviewed);
 
+// Which kind of day a session is next: `before` until the cycle starts, then the modes take turns.
+export function modeFor(st, def, today) {
+  const c = def?.cycle; if (!c) return null;
+  if (today < c.from) return c.before;
+  const last = workouts(st.log).filter(w => w.session === def.id && w.mode && w.date >= c.from && w.date <= today).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : b.updated - a.updated)[0];
+  return c.order[last ? (c.order.indexOf(last.mode) + 1) % c.order.length : 0];
+}
+// First time in a range: estimate from the other kind of day (Epley), leaving about 2 reps in the tank.
+function firstWeight(e, other) {
+  const best = other.sets.reduce((a, s) => (s.weight || 0) > (a.weight || 0) ? s : a), w = best.weight || 0;
+  return !w || !/^lb( each| per side)?$/.test(e.unit) ? w : Math.round(w * (1 + best.reps / 30) / (1 + (e.hi + 2) / 30) / 5) * 5;
+}
+
 // Today's target for one exercise: repeat until every set hits the top of the range, then add a little.
-export function prescribe(st, exId, block, today) {
-  const e = { ...exOf(st.plan, exId), ...block }, last = lastOf(st, exId, today), t = { ex: exId, last };
+export function prescribe(st, exId, block, today, mode) {
+  const e = { ...exOf(st.plan, exId, mode), ...block }, any = lastOf(st, exId, today), last = lastOf(st, exId, today, mode || 'light'), t = { ex: exId, last };
   if (e.kind === 'hold') return { ...t, sets: e.sets, sec: e.sec };
   if (e.kind !== 'reps') {
     if (e.hard) {
@@ -148,11 +170,15 @@ export function prescribe(st, exId, block, today) {
   }
   const sets = LIFT.has(e.pat) ? Math.min(e.sets, rampSets(st.plan, today)) : e.sets;
   let weight = null, aim = e.lo, why = e.unit === 'bw' ? '' : 'First time: pick a weight that leaves 3 good reps in the tank.';
+  if (!last && any && e.heavy) {
+    weight = firstWeight(e, any);
+    why = mode === 'heavy' ? 'First heavy day: adjust the weight until 5 reps leaves about 2 more.' : 'First light day: adjust the weight until the last set leaves 2 or 3 more.';
+  }
   if (last) {
     const w = last.sets.map(s => s.weight || 0), min = Math.min(...last.sets.map(s => s.reps));
     weight = e.unit === 'lb assist' ? Math.min(...w) : Math.max(...w);
     aim = Math.min(e.hi, Math.max(e.lo, min)); why = '';
-    if (daysBetween(last.date, today) > 21) { if (weight && e.step > 0) weight = Math.round(weight * 0.9 / 5) * 5; aim = e.lo; why = 'Been a while, so a bit lighter.'; }
+    if (daysBetween(any.date, today) > 21) { if (weight && e.step > 0) weight = Math.round(weight * 0.9 / 5) * 5; aim = e.lo; why = 'Been a while, so a bit lighter.'; }
     else if (min >= e.hi && last.sets.length >= Math.min(2, sets) && last.feel !== 'hard') {
       if (e.step) { weight = Math.max(0, weight + e.step); aim = e.lo; why = e.step < 0 ? `You hit ${e.hi}s, so ${-e.step} lb less assist.` : `You hit ${e.hi}s, so add ${e.step} lb.`; }
       else why = 'Top of the range. Go slower or pick a harder version.';
@@ -168,20 +194,20 @@ export function optionsFor(st, block, ctx) {
 }
 export function buildSession(st, def, ctx, today) {
   const blocks = def.byStage ? def.byStage[String(Math.max(1, Math.min(stage(st).n, kneeCap(st, ctx) || 1)))] : def.blocks;
-  let items = [], dropped = 0;
+  const mode = modeFor(st, def, today); let items = [], dropped = 0;
   for (const b of blocks) {
     const opts = optionsFor(st, b, ctx); if (!opts.length) { dropped++; continue; }
     // keep using whichever option was done last, so progress is comparable
     const id = opts.map(o => [o, lastOf(st, o, today)?.date || '']).sort((x, y) => x[1] < y[1] ? 1 : x[1] > y[1] ? -1 : 0)[0][0];
-    const { any, extra, ...over } = b, t = prescribe(st, id, over, today);
-    items.push({ ...t, opts, extra: !!extra, mins: minutes(exOf(st.plan, id), t) });
+    const { any, extra, ...over } = b, t = prescribe(st, id, over, today, mode);
+    items.push({ ...t, opts, extra: !!extra, mins: minutes(exOf(st.plan, id, mode), t) });
   }
   const total = () => items.reduce((a, i) => a + i.mins, 0);
   // Fit the time: optional extras go first, then the end of the list, then cardio shrinks.
   while (total() > ctx.time + 2 && items.some(i => i.extra)) items.splice(items.findLastIndex(i => i.extra), 1);
   while (total() > ctx.time + 2 && items.length > 2) items.pop();
   if (total() > ctx.time) { const c = items.find(i => exOf(st.plan, i.ex).kind === 'cardio' && !i.rounds); if (c) { const was = c.min; c.min = Math.max(20, Math.round((c.min - (total() - ctx.time)) / 5) * 5); c.mins += c.min - was; } }
-  return { id: def.id, name: def.name, bucket: def.bucket, items, mins: Math.round(total() / 5) * 5, dropped };
+  return { id: def.id, name: mode ? `${def.name}, ${mode}` : def.name, mode, bucket: def.bucket, items, mins: Math.round(total() / 5) * 5, dropped };
 }
 
 // `say` is the day the reader is on, so a preview of tomorrow still says "today" for today.
@@ -208,6 +234,7 @@ export function recommend(st, ctx, today, say = today) {
       for (const x of also) score += (x.star ? 2 : 1) * (x.target - x.done) / x.target;
       if (also.length) why.push(`Also covers ${list(also.map(x => x.name))}.`);
     }
+    if (s.mode) why.push(s.mode === 'heavy' ? 'Heavy day: low reps, long rests, stop with about 2 left.' : 'Light day: more reps, stop with 2 or 3 left.');
     // Too close to something recent?
     const lifts = s.items.filter(i => LIFT.has(exOf(plan, i.ex).pat));
     if (lifts.length) {

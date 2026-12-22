@@ -20,6 +20,9 @@ The Plan tab works out Now, Next and the session list from the plan itself. Only
 ```
 Each session can also have a `why`. On every plan edit, re-read the strategy, fix what no longer holds, then set `reviewed` and `change`. If `updated` is later than `reviewed`, the app says the text may be out of date. This text is personal, so it belongs in the private data repo, never here.
 
+### Heavy and light days
+Give a session `"cycle": { "from": "YYYY-MM-DD", "before": "light", "order": ["heavy", "light"] }`, and give each exercise that has a heavy version `"heavy": { "lo": 3, "hi": 5, "rest": 180 }` under `exercises`. The modes take turns each time the session is done. Workouts save their `mode`, and heavy and light weights progress separately.
+
 ## Commands
 ```bash
 npm test

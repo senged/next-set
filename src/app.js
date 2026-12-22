@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { syncNow } from './sync.js';
 import { LIBRARY } from './library.js';
 
-export const VERSION = '2026.12.21-3';
+export const VERSION = '2026.12.22-1';
 const $ = s => document.querySelector(s);
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = { plan: store.get('plan'), coach: store.get('coach'), log: store.get('log', []) };
@@ -67,7 +67,7 @@ function beginPast() {
 function begin(id) {
   const c = checkin(), ctx = { ...c, knee: c.knee ?? 0 }, def = st.plan.sessions.find(s => s.id === id);
   const s = def ? E.buildSession(st, def, ctx, today()) : { name: 'Freestyle', items: [] };
-  cur = { id: store.newId(), session: id, name: s.name, date: today(), start: Date.now(), open: 0, items: s.items.map(i => ({ ex: i.ex, opts: i.opts, t: i, sets: [] })) };
+  cur = { id: store.newId(), session: id, name: s.name, mode: s.mode || undefined, date: today(), start: Date.now(), open: 0, items: s.items.map(i => ({ ex: i.ex, opts: i.opts, t: i, sets: [] })) };
   adding = !s.items.length; saveCur(); scrollTo(0, 0);
   navigator.wakeLock?.request('screen').then(w => wake = w).catch(() => {});
 }
@@ -181,7 +181,7 @@ const nextOpen = () => { const a = cur.items; let i = a.findIndex((x, n) => n > 
 function logSet(s) {
   const x = it(), e = ex(x.ex); x.sets.push(s); delete x.run;
   if (x.sets.length >= planned(x)) nextOpen();
-  cur.rest = cur.start && e.rest && cur.open >= 0 ? { from: Date.now(), sec: e.rest } : null; saveCur();
+  cur.rest = cur.start && e.rest && cur.open >= 0 ? { from: Date.now(), sec: E.exOf(st.plan, x.ex, cur.mode).rest } : null; saveCur();
 }
 const A = {
   tab: v => { tab = v; editing = null; scrollTo(0, 0); },
@@ -203,18 +203,18 @@ const A = {
   cstop: () => { const x = it(); draft(x).min = Math.max(1, Math.round((Date.now() - x.run) / 60000)); delete x.run; saveCur(); },
   next: () => { it().skip = !it().sets.length; nextOpen(); saveCur(); },
   addopen: () => { adding = true; }, addclose: () => { adding = false; },
-  add: v => { const t = E.prescribe(st, v, {}, cur.date); cur.items.push({ ex: v, opts: [v], t, sets: [] }); cur.open = cur.items.length - 1; adding = false; saveCur(); },
+  add: v => { const t = E.prescribe(st, v, {}, cur.date, cur.mode); cur.items.push({ ex: v, opts: [v], t, sets: [] }); cur.open = cur.items.length - 1; adding = false; saveCur(); },
   finishing: () => { cur.finishing = true; cur.rest = null; saveCur(); scrollTo(0, 0); }, unfinish: () => { cur.finishing = false; saveCur(); },
   feelset: v => { cur.feel = v; saveCur(); },
   finish: () => {
-    put({ id: cur.id, type: 'workout', date: cur.date, session: cur.session, name: cur.name, feel: cur.feel || null, note: cur.note || '', mins: cur.start ? Math.round((Date.now() - cur.start) / 60000) : cur.mins ?? null, items: cur.items.filter(i => i.sets.length).map(i => ({ ex: i.ex, sets: i.sets })) });
+    put({ id: cur.id, type: 'workout', date: cur.date, session: cur.session, name: cur.name, ...(cur.mode ? { mode: cur.mode } : {}), feel: cur.feel || null, note: cur.note || '', mins: cur.start ? Math.round((Date.now() - cur.start) / 60000) : cur.mins ?? null, items: cur.items.filter(i => i.sets.length).map(i => ({ ex: i.ex, sets: i.sets })) });
     if (!cur.start) tab = 'log';
     cur = null; peek = null; adding = false; saveCur(); wake?.release().catch(() => {}); toast('Saved.'); scrollTo(0, 0);
   },
   discard: () => { if (!cur.items.some(i => i.sets.length) || confirm(cur.start ? 'Throw away this workout?' : 'Throw away these edits?')) { cur = null; saveCur(); wake?.release().catch(() => {}); } },
   edit: v => {
     if (cur) return toast('Finish the open workout first.');
-    const w = st.log.find(r => r.id === v); cur = { id: w.id, session: w.session, name: w.name, date: w.date, mins: w.mins, feel: w.feel, note: w.note, open: -1, items: w.items.map(i => ({ ex: i.ex, opts: [i.ex], sets: i.sets.map(s => ({ ...s })), t: { ...E.prescribe({ ...st, log: [] }, i.ex, {}, w.date), sets: i.sets.length } })) };
+    const w = st.log.find(r => r.id === v); cur = { id: w.id, session: w.session, name: w.name, mode: w.mode, date: w.date, mins: w.mins, feel: w.feel, note: w.note, open: -1, items: w.items.map(i => ({ ex: i.ex, opts: [i.ex], sets: i.sets.map(s => ({ ...s })), t: { ...E.prescribe({ ...st, log: [] }, i.ex, {}, w.date, w.mode), sets: i.sets.length } })) };
     saveCur(); tab = 'today'; scrollTo(0, 0);
   },
   rm: v => { if (editing !== v) { editing = v; return; } put({ ...st.log.find(r => r.id === v), deleted: true }); editing = null; toast('Deleted.'); },
@@ -238,7 +238,7 @@ document.addEventListener('input', e => {
 document.addEventListener('focusin', e => { if (e.target.dataset.in) setTimeout(() => e.target.select(), 0); });
 document.addEventListener('change', async e => {
   const t = e.target;
-  if ('swap' in t.dataset && t.value) { const x = it(), { sets } = x.t; x.t = { ...E.prescribe(st, t.value, {}, today()), }; if (x.t.sets) x.t.sets = Math.min(x.t.sets, sets || 9); x.ex = t.value; delete x.d; saveCur(); render(); }
+  if ('swap' in t.dataset && t.value) { const x = it(), { sets } = x.t; x.t = { ...E.prescribe(st, t.value, {}, today(), cur.mode), }; if (x.t.sets) x.t.sets = Math.min(x.t.sets, sets || 9); x.ex = t.value; delete x.d; saveCur(); render(); }
   if ('file' in t.dataset && t.files[0]) {
     try { const b = store.parseBackup(await t.files[0].text()); const n = st.log.length; st.plan = store.newer(st.plan, b.plan); st.coach = store.newer(st.coach, b.coach); st.log = store.mergeLog(st.log, b.log); if (!st.plan) throw new Error('That file has no plan in it.'); save(); toast(`Loaded. ${st.log.length - n} new in your log.`); render(); }
     catch (err) { toast(err instanceof SyntaxError ? 'That file is not readable.' : err.message); t.value = ''; }

@@ -109,6 +109,25 @@ test('the session list holds back what the knee stage does not allow yet', () =>
   assert.deepEqual(legs([]).open, []); assert.deepEqual(legs([]).later.map(x => x.stage), [2, 2]);
   assert.deepEqual(legs([{ id: 's', type: 'stage', date: D, stage: 2, updated: 1 }]).later, []);
 });
+test('heavy and light days take turns and keep separate weights', () => {
+  const p = structuredClone(plan); p.ramp = null; p.exercises = { 'chest-press': { heavy: { lo: 3, hi: 5, rest: 180 } } };
+  const up = p.sessions[0]; up.cycle = { from: '2030-02-01', before: 'light', order: ['heavy', 'light'] };
+  const s = log => ({ ...st(log), plan: p }), U = (date, mode, reps, w) => W(date, { 'chest-press': R(reps, w) }, { session: 'upper', mode });
+  assert.equal(E.modeFor(s([]), up, '2030-01-31'), 'light');
+  const log = [U('2030-01-30', 'light', 10, 100)];
+  assert.equal(E.modeFor(s(log), up, '2030-02-02'), 'heavy');
+  const first = E.prescribe(s(log), 'chest-press', {}, '2030-02-02', 'heavy');
+  assert.equal(first.hi, 5); assert.equal(first.weight, 110); assert.match(first.why, /First heavy day/);
+  log.push(U('2030-02-02', 'heavy', 5, 120)); assert.equal(E.modeFor(s(log), up, '2030-02-05'), 'light');
+  assert.equal(E.prescribe(s(log), 'chest-press', {}, '2030-02-05', 'light').weight, 100);
+  log.push(U('2030-02-05', 'light', 12, 100)); assert.equal(E.modeFor(s(log), up, '2030-02-25'), 'heavy');
+  // the last heavy day was over 3 weeks ago, but light work since means no layoff cut
+  assert.equal(E.prescribe(s(log), 'chest-press', {}, '2030-02-25', 'heavy').weight, 125);
+  assert.equal(E.prescribe(s(log), 'chest-press', {}, '2030-02-25', 'light').weight, 105);
+  // no mode saved: judged by reps
+  log.push(W('2030-02-26', { 'chest-press': R(4, 130) })); assert.equal(E.lastOf(s(log), 'chest-press', '2030-02-27', 'heavy').date, '2030-02-26');
+  assert.match(E.buildSession(s(log), up, ctx, '2030-02-27').name, /, heavy$/);
+});
 test('strategy text is flagged once the plan changes after its review', () => {
   const p = (updated, reviewed) => E.strategyStale({ updated, strategy: { reviewed } });
   assert.equal(p('2030-01-10T12:00:00Z', '2030-01-08'), true); assert.equal(p('2030-01-08T12:00:00Z', '2030-01-08'), false); assert.equal(E.strategyStale({ updated: '2030' }), false);
