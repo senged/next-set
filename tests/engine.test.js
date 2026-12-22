@@ -95,6 +95,43 @@ test('moving up a knee stage needs time, calm check-ins and actual work', () => 
   assert.equal(E.stageReady(st(log), '2030-01-15').ok, false);
   log[2].knee = 5; assert.equal(E.stageReady(st(log), '2030-01-21').ok, false);
 });
+test('the big picture follows the ramp, knee stage and Zone 2 count', () => {
+  const a = E.outlook(st(), D);
+  assert.match(a.now[0], /^Week 1: up to 2 sets/); assert.match(a.now[1], /stage 1/);
+  assert.match(a.next[0], /^Jan 14: up to 3 sets/); assert.match(a.next[1], /stage 2: Jan 21 at the earliest/); assert.match(a.next[2], /after 2 more Zone 2 sessions/);
+  const log = ['2030-01-08', '2030-01-10'].map(d => W(d, { elliptical: [{ min: 40 }] }));
+  const b = E.outlook(st([...log, { id: 's', type: 'stage', date: '2030-01-22', stage: 4, updated: 1 }]), '2030-01-22');
+  assert.match(b.now[0], /^Week 3: up to 3 sets/); assert.deepEqual(b.next, []);
+  assert.deepEqual(E.outlook({ ...st(), plan: { ...plan, ramp: null, knee: null, engineAfterBase: 0 } }, D), { now: [], next: [] });
+});
+test('the session list holds back what the knee stage does not allow yet', () => {
+  const legs = log => E.menu(st(log)).find(s => s.id === 'lower').blocks[2];
+  assert.deepEqual(legs([]).open, []); assert.deepEqual(legs([]).later.map(x => x.stage), [2, 2]);
+  assert.deepEqual(legs([{ id: 's', type: 'stage', date: D, stage: 2, updated: 1 }]).later, []);
+});
+test('heavy and light days take turns and keep separate weights', () => {
+  const p = structuredClone(plan); p.ramp = null; p.exercises = { 'chest-press': { heavy: { lo: 3, hi: 5, rest: 180 } } };
+  const up = p.sessions[0]; up.cycle = { from: '2030-02-01', before: 'light', order: ['heavy', 'light'] };
+  const s = log => ({ ...st(log), plan: p }), U = (date, mode, reps, w) => W(date, { 'chest-press': R(reps, w) }, { session: 'upper', mode });
+  assert.equal(E.modeFor(s([]), up, '2030-01-31'), 'light');
+  const log = [U('2030-01-30', 'light', 10, 100)];
+  assert.equal(E.modeFor(s(log), up, '2030-02-02'), 'heavy');
+  const first = E.prescribe(s(log), 'chest-press', {}, '2030-02-02', 'heavy');
+  assert.equal(first.hi, 5); assert.equal(first.weight, 110); assert.match(first.why, /First heavy day/);
+  log.push(U('2030-02-02', 'heavy', 5, 120)); assert.equal(E.modeFor(s(log), up, '2030-02-05'), 'light');
+  assert.equal(E.prescribe(s(log), 'chest-press', {}, '2030-02-05', 'light').weight, 100);
+  log.push(U('2030-02-05', 'light', 12, 100)); assert.equal(E.modeFor(s(log), up, '2030-02-25'), 'heavy');
+  // the last heavy day was over 3 weeks ago, but light work since means no layoff cut
+  assert.equal(E.prescribe(s(log), 'chest-press', {}, '2030-02-25', 'heavy').weight, 125);
+  assert.equal(E.prescribe(s(log), 'chest-press', {}, '2030-02-25', 'light').weight, 105);
+  // no mode saved: judged by reps
+  log.push(W('2030-02-26', { 'chest-press': R(4, 130) })); assert.equal(E.lastOf(s(log), 'chest-press', '2030-02-27', 'heavy').date, '2030-02-26');
+  assert.match(E.buildSession(s(log), up, ctx, '2030-02-27').name, /, heavy$/);
+});
+test('strategy text is flagged once the plan changes after its review', () => {
+  const p = (updated, reviewed) => E.strategyStale({ updated, strategy: { reviewed } });
+  assert.equal(p('2030-01-10T12:00:00Z', '2030-01-08'), true); assert.equal(p('2030-01-08T12:00:00Z', '2030-01-08'), false); assert.equal(E.strategyStale({ updated: '2030' }), false);
+});
 test('merge keeps the newest edit and deletes', () => {
   const a = { id: '1', date: D, updated: 1 }, b = { ...a, updated: 2, deleted: true };
   assert.deepEqual(mergeLog([a], [b]), [b]); assert.deepEqual(mergeLog([b], [a]), [b]);
