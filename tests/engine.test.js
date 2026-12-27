@@ -128,6 +128,22 @@ test('heavy and light days take turns and keep separate weights', () => {
   log.push(W('2030-02-26', { 'chest-press': R(4, 130) })); assert.equal(E.lastOf(s(log), 'chest-press', '2030-02-27', 'heavy').date, '2030-02-26');
   assert.match(E.buildSession(s(log), up, ctx, '2030-02-27').name, /, heavy$/);
 });
+test('traveling without a gym offers only what needs no gym, and hides it otherwise', () => {
+  const p = structuredClone(plan);
+  p.sessions[0].place = ['gym'];
+  p.sessions.push({ id: 'travel', name: 'Travel strength', bucket: 'strength', feel: 'lift', place: ['travel'], blocks: ['wall-sit', 'split-squat', 'push-up', 'backpack-row', 'calf-raise', 'single-leg-rdl', 'single-leg-bridge', 'side-plank'].map(x => ({ any: [x] })) },
+    { id: 'walk', name: 'Walk or hike', why: 'Keep moving.', feel: 'cardio', place: ['travel'], blocks: [{ any: ['walk'] }] });
+  const s = (log = []) => ({ ...st(log), plan: p }), go = { ...ctx, place: 'travel' }, r = E.recommend(s(), go, D);
+  assert.equal(r.pick.id, 'travel'); assert.ok(!r.pick.items.some(i => i.ex === 'split-squat'), 'stage 1 holds back split squats');
+  for (const o of [r.pick, ...r.others]) for (const i of o.items) assert.ok(E.exOf(p, i.ex).place.includes('travel'), i.ex);
+  assert.deepEqual(r.no.find(x => x.id === 'upper').no, ['Needs the gym.']);
+  assert.deepEqual(r.others.find(x => x.id === 'walk').why, ['Keep moving.']);
+  const s2 = s([{ id: 's', type: 'stage', date: D, stage: 2, updated: 1 }]);
+  assert.deepEqual(E.recommend(s2, { ...go, time: 20 }, D).pick.items.slice(0, 3).map(i => i.ex), ['wall-sit', 'split-squat', 'push-up']);
+  const done = W(D, Object.fromEntries(r.pick.items.map(i => [i.ex, i.sec ? [{ sec: 30 }, { sec: 30 }] : R(8, 0)])));
+  assert.ok(E.creditFor(p, done).buckets.has('strength')); assert.equal(E.creditFor(p, W(D, { walk: [{ min: 60 }] })).buckets.size, 0);
+  const gym = E.recommend(s(), ctx, D); assert.ok(![gym.pick, ...gym.others, ...gym.no].some(x => ['travel', 'walk'].includes(x.id)));
+});
 test('strategy text is flagged once the plan changes after its review', () => {
   const p = (updated, reviewed) => E.strategyStale({ updated, strategy: { reviewed } });
   assert.equal(p('2030-01-10T12:00:00Z', '2030-01-08'), true); assert.equal(p('2030-01-08T12:00:00Z', '2030-01-08'), false); assert.equal(E.strategyStale({ updated: '2030' }), false);
