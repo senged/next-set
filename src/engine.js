@@ -219,10 +219,11 @@ export function recommend(st, ctx, today, say = today) {
   const daily = (st.coach?.daily || []).find(d => d.date === today);
   const lowReady = daily?.readiness != null && daily.readiness < 35;
   for (const def of plan.sessions) {
+    if (ctx.place !== 'travel' && def.place.every(p => p === 'travel')) continue;
     const s = buildSession(st, def, ctx, today), b = wk.find(x => x.id === def.bucket), why = [], no = [];
     let score = 0;
     if (!def.place.includes(ctx.place)) no.push(`Needs the ${def.place[0]}.`);
-    if (!s.items.length) no.push('Nothing in it is OK for your knee today.');
+    else if (!s.items.length) no.push('Nothing in it is OK for your knee today.');
     if ((def.minTime || 0) > ctx.time) no.push(`Needs about ${def.minTime} minutes.`);
     if (b) {
       const left = Math.max(0, b.target - b.done);
@@ -234,6 +235,7 @@ export function recommend(st, ctx, today, say = today) {
       for (const x of also) score += (x.star ? 2 : 1) * (x.target - x.done) / x.target;
       if (also.length) why.push(`Also covers ${list(also.map(x => x.name))}.`);
     }
+    if (!b && def.why) why.push(def.why);
     if (s.mode) why.push(s.mode === 'heavy' ? 'Heavy day: low reps, long rests, stop with about 2 left.' : 'Light day: more reps, stop with 2 or 3 left.');
     // Too close to something recent?
     const lifts = s.items.filter(i => LIFT.has(exOf(plan, i.ex).pat));

@@ -23,6 +23,9 @@ Each session can also have a `why`. On every plan edit, re-read the strategy, fi
 ### Heavy and light days
 Give a session `"cycle": { "from": "YYYY-MM-DD", "before": "light", "order": ["heavy", "light"] }`, and give each exercise that has a heavy version `"heavy": { "lo": 3, "hi": 5, "rest": 180 }` under `exercises`. The modes take turns each time the session is done. Workouts save their `mode`, and heavy and light weights progress separately.
 
+### Traveling without a gym
+`place` on sessions and exercises can include `travel`: only a wall, a stair, a chair and a loaded backpack. The phone offers it as "Travel, no gym" and keeps it on until changed. Sessions that are only for travel stay out of sight the rest of the time.
+
 ## Commands
 ```bash
 npm test

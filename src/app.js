@@ -3,7 +3,7 @@ import * as store from './store.js';
 import { syncNow } from './sync.js';
 import { LIBRARY } from './library.js';
 
-export const VERSION = '2026.12.22-1';
+export const VERSION = '2026.12.27-1';
 const $ = s => document.querySelector(s);
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = { plan: store.get('plan'), coach: store.get('coach'), log: store.get('log', []) };
@@ -19,7 +19,9 @@ const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
 // ---- today's check-in
-const checkin = () => ({ energy: 'ok', time: 60, place: 'gym', feel: null, knee: null, ...(st.log.find(r => r.id === today() + '-checkin') || {}) });
+// Travel lasts for days, so it stays on until changed. Everything else starts fresh each morning.
+const usualPlace = () => st.log.filter(r => r.type === 'checkin' && !r.deleted && r.date < today()).sort((a, b) => a.date < b.date ? -1 : 1).at(-1)?.place === 'travel' ? 'travel' : 'gym';
+const checkin = () => ({ energy: 'ok', time: 60, place: usualPlace(), feel: null, knee: null, ...(st.log.find(r => r.id === today() + '-checkin') || {}) });
 const setCheck = (k, v) => { const c = checkin(); put({ ...c, id: today() + '-checkin', type: 'checkin', date: today(), [k]: v }); };
 const seg = (k, v, opts) => `<div class="seg" role="group" aria-label="${k}">${opts.map(([o, l]) => `<button data-act="check" data-k="${k}" data-v="${o ?? ''}" aria-pressed="${v === o}" class="${v === o ? 'on' : ''}">${l}</button>`).join('')}</div>`;
 
@@ -34,7 +36,7 @@ function todayView() {
   if (st.coach?.note && E.daysBetween(st.coach.note.date, today()) < 7) o += `<div class="note"><b>Coach:</b> ${h(st.coach.note.text)}</div>`;
   if (did.length && peek !== 'more') {
     const got = new Set(did.flatMap(w => [...E.creditFor(st.plan, w).buckets])), tm = E.addDays(today(), 1);
-    const n = E.recommend(st, { energy: 'ok', time: 60, place: 'gym', knee: 0, feel: null }, tm, today());
+    const n = E.recommend(st, { energy: 'ok', time: 60, place: c.place === 'travel' ? 'travel' : 'gym', knee: 0, feel: null }, tm, today());
     o += `<div class="card"><h1>Done for today</h1><p>${did.map(w => h(w.name)).join(', ')}${got.size ? ` counted toward ${st.plan.buckets.filter(b => got.has(b.id)).map(b => h(b.name)).join(', ')}.` : ' is logged.'}</p>
       ${n.pick ? `<div class="alt"><div><b>Tomorrow: ${h(n.pick.name)}</b><p class="mut sm">${n.pick.mins} min. ${h(n.pick.why.slice(0, 2).join(' '))}</p></div></div><details><summary>See tomorrow's workout</summary>${exList(n.pick)}<p class="mut sm">It can still change with your knee, energy, time and mood in the morning.</p></details>` : ''}
       ${n.no.filter(x => /Too close/.test(x.no[0])).map(x => `<p class="mut sm"><b>Not tomorrow: ${h(x.name)}.</b> ${h(x.no[0])}</p>`).join('')}
@@ -50,7 +52,7 @@ function todayView() {
   o += `<div class="card"><h2>Not feeling it? Change this</h2>
     <div class="lab"><span class="mut">Energy</span>${seg('energy', c.energy, [['low', 'Low'], ['ok', 'OK'], ['high', 'High']])}</div>
     <div class="lab"><span class="mut">Time</span>${seg('time', c.time, [[20, '20 min'], [40, '40'], [60, '60'], [90, '90']])}</div>
-    <div class="lab"><span class="mut">Where</span>${seg('place', c.place, [['gym', 'Gym'], ['home', 'Home']])}</div>
+    <div class="lab"><span class="mut">Where</span>${seg('place', c.place, [['gym', 'Gym'], ['home', 'Home'], ['travel', 'Travel, no gym']])}</div>
     <div class="lab"><span class="mut">Mood</span>${seg('feel', c.feel, [[null, 'Any'], ['lift', 'Lift'], ['cardio', 'Cardio'], ['easy', 'Easy']])}</div></div>`;
   o += `<div class="card">${r.others.length ? `<h2>Also good today</h2>${r.others.map(s => `<div class="alt"><div class="grow"><b>${h(s.name)}</b> <span class="mut sm">${s.mins} min</span><p class="mut sm">${h(s.why[0] || '')}</p></div><button data-act="start" data-v="${s.id}">Start</button></div>`).join('')}` : ''}
     <div class="alt"><div class="grow"><b>Freestyle</b><p class="mut sm">Wander, but log it. It still counts.</p></div><button data-act="start" data-v="free">Start</button></div></div>`;
@@ -161,7 +163,7 @@ const welcome = () => `<h1>Next Set</h1><div class="card"><p>Load your start fil
 const HELP = [
   ['A normal day', ['Open the app. Tap your knee score, 0 to 10.', 'Read the big card. That is today\'s workout and why.', 'Tap Start.', 'Do a set, fix the numbers if needed, tap Log set. It moves on by itself.', 'Tap Finish workout, say how it felt, Save.']],
   ['When a new day starts', ['At midnight everything resets and a new pick appears when you open the app.', 'After a workout you see "Done for today". Open "See tomorrow\'s workout" to look ahead.', 'Missed days do not matter. It looks at the last 7 days, not a calendar.']],
-  ['Not feeling it', ['Change energy, time, place or mood. The pick changes with you.', 'Or start anything under "Also good today".', 'Freestyle lets you wander and still get credit.', '"Not today" tells you what to leave alone, and why.']],
+  ['Not feeling it', ['Change energy, time, place or mood. The pick changes with you.', 'Traveling without a gym? Set Where to "Travel, no gym". It stays on until you change it.', 'Or start anything under "Also good today".', 'Freestyle lets you wander and still get credit.', '"Not today" tells you what to leave alone, and why.']],
   ['During a workout', ['Wrong number? Tap the green set to remove it, then log it again.', 'Machine taken? Use Swap before the first set, or Skip.', 'Doing something extra? Add an exercise.', 'You can close the app. Your workout will still be there.']],
   ['Fix or add a workout', ['Log tab: Edit or Delete any workout you logged.', 'Forgot to log one? Tap "Add past workout" and pick the day.', 'Garmin activities arrive on their own. No need to add those.']],
   ['What counts', ['Strength: 6 or more lifting sets. Zone 2: 20 minutes or more.', 'Tendon + spring: 4 or more holds, calf raises or jumps. Sauna: 8 minutes.', 'From Garmin, heart rate decides. Walks do not count. Soccer, runs and long hikes count as knee load.']],
